@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SigmaOS-systemd-oomd: systemd oomd component model.
 //!
 //! Real implementation: oomds, events, validation, deterministic storage.
