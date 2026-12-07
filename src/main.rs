@@ -1,164 +1,163 @@
-//! SigmaOS-systemd-oomd — CLI over the persistent oomd store.
+//! SigmaOS-systemd-oomd — memory pressure CLI.
 //!
 //! Commands:
-//!   oomd add <id> <name> [kind] [detail]
-//!   oomd list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//!   pressure [res]           /proc/pressure PSI (default: all of memory,cpu,io)
+//!   cgroup <path>            cgroup memory.current/max/peak + PSI
+//!   scan [--path DIR] [--threshold N] [--depth N]   kill candidates
+//!   oomd                     systemd-oomd ManagedOOM* properties
+//!   unit <name> [props...]   arbitrary systemctl show props
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_SYSTEMD_OOMD_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/systemd-oomd.db`.
+//! Env: SIGMAOS_CGROUP_ROOT, SIGMAOS_PROC_PRESSURE, SIGMAOS_SYSTEMCTL.
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use systemd_oomd::{Event, Oomd, SystemdOomd};
+use systemd_oomd::{cgroup_memory, find_candidates, load_pressure, managed_oom_config, unit_props};
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("sigmaos-systemd-oomd: {msg}");
-    ExitCode::FAILURE
+    ExitCode::from(1)
 }
 
-fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-systemd-oomd [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 oomd add <id> <name> [kind] [detail]\n\
-         \x20 oomd list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
-    std::process::exit(2);
+fn usage() -> ExitCode {
+    eprintln!("usage: sigmaos-systemd-oomd <pressure|cgroup|scan|oomd|unit> ...");
+    ExitCode::from(2)
 }
 
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_SYSTEMD_OOMD_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/systemd-oomd.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/systemd-oomd.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("systemd-oomd.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
+fn fmt_bytes(b: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut v = b as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
     }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    format!("{v:.1}{}", UNITS[i])
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        usage();
-    }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
+    let Some(cmd) = args.first() else {
+        return usage();
     };
-    let mut store = match SystemdOomd::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "oomd" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_oomd(Oomd {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+    match cmd.as_str() {
+        "pressure" => {
+            let res = args.get(1).map(String::as_str).unwrap_or("");
+            let resources: Vec<&str> = if res.is_empty() {
+                vec!["memory", "cpu", "io"]
+            } else {
+                vec![res]
+            };
+            for r in resources {
+                match load_pressure(r) {
+                    Ok(Some(p)) => println!(
+                        "{r:8} some avg10={:5.2} avg60={:5.2} avg300={:5.2} total={} | full avg10={:5.2} avg60={:5.2} avg300={:5.2} total={}",
+                        p.some_avg10, p.some_avg60, p.some_avg300, p.some_total,
+                        p.full_avg10, p.full_avg60, p.full_avg300, p.full_total
+                    ),
+                    Ok(None) => println!("{r:8} (no PSI)"),
+                    Err(e) => return fail(format!("{r}: {e}")),
                 }
             }
-            Some("list") => {
-                for it in store.oomds() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
+            ExitCode::SUCCESS
+        }
+        "cgroup" => {
+            let Some(p) = args.get(1) else { return usage() };
+            match cgroup_memory(p) {
+                Ok(m) => {
+                    println!("current: {} ({} bytes)", fmt_bytes(m.current), m.current);
+                    println!("peak:    {} ({} bytes)", fmt_bytes(m.peak), m.peak);
+                    if m.max == u64::MAX {
+                        println!("max:     unlimited");
+                    } else {
+                        println!(
+                            "max:     {} ({:.1}% used)",
+                            fmt_bytes(m.max),
+                            m.usage_frac() * 100.0
+                        );
+                    }
+                    if let Some(psi) = m.psi {
+                        println!(
+                            "psi:     some avg10={:.2} avg60={:.2} | full avg10={:.2}",
+                            psi.some_avg10, psi.some_avg60, psi.full_avg10
+                        );
+                    }
+                    ExitCode::SUCCESS
                 }
+                Err(e) => fail(e),
             }
-            _ => usage(),
+        }
+        "scan" => {
+            let mut path = "/sys/fs/cgroup".to_string();
+            let mut threshold = 1.0;
+            let mut depth = 4usize;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--path" => {
+                        path = args.get(i + 1).cloned().unwrap_or_default();
+                        i += 1;
+                    }
+                    "--threshold" => {
+                        threshold = args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(1.0);
+                        i += 1;
+                    }
+                    "--depth" => {
+                        depth = args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(4);
+                        i += 1;
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            let cands = find_candidates(Path::new(&path), threshold, depth);
+            if cands.is_empty() {
+                println!("no cgroups above {threshold}% memory pressure under {path}");
+            }
+            for c in &cands {
+                println!(
+                    "{:.1}% psi  {:>10}  score={:6.1}  {}",
+                    c.psi_avg10,
+                    fmt_bytes(c.current),
+                    c.score,
+                    c.path.display()
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        "oomd" => match managed_oom_config("systemd-oomd.service") {
+            Ok(c) => {
+                println!("ManagedOOMSwap:              {:?}", c.swap);
+                println!("ManagedOOMMemoryPressure:    {:?}", c.memory_pressure);
+                println!(
+                    "ManagedOOMMemoryPressureLimit:{:?}",
+                    c.memory_pressure_limit
+                );
+                println!("ManagedOOMPreference:        {:?}", c.preference);
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
         },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+        "unit" => {
+            let Some(unit) = args.get(1) else {
+                return usage();
+            };
+            let props: Vec<String> = args.iter().skip(2).cloned().collect();
+            let prop_refs: Vec<&str> = if props.is_empty() {
+                vec!["Id", "ActiveState", "SubState"]
+            } else {
+                props.iter().map(String::as_str).collect()
+            };
+            match unit_props(unit, &prop_refs) {
+                Ok(map) => {
+                    for (k, v) in map {
+                        println!("{k}={v}");
+                    }
+                    ExitCode::SUCCESS
                 }
+                Err(e) => fail(e),
             }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("oomds: {}", store.oomd_count());
-            println!("events: {}", store.event_count());
         }
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
