@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn live_proc_pressure() {
-        let _g = LOCK.lock().unwrap();
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for res in ["memory", "cpu", "io"] {
             if let Ok(Some(p)) = load_pressure(res) {
                 eprintln!(
@@ -350,7 +350,7 @@ mod tests {
 
     #[test]
     fn live_oomd_props() {
-        let _g = LOCK.lock().unwrap();
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         match managed_oom_config("systemd-oomd.service") {
             Ok(c) => eprintln!(
                 "oomd: swap={:?} mp={:?} mpl={:?}",
