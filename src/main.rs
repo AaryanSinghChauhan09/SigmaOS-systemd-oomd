@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-systemd-oomd — memory pressure CLI.
 //!
 //! Commands:
