@@ -1,6 +1,6 @@
 ---
 name: sigmaos-systemd-oomd-maintenance
-description: Maintain SigmaOS-systemd-oomd (system): systemd oomd
+description: "Maintain SigmaOS-systemd-oomd (system): systemd oomd"
 ---
 
 # SigmaOS-systemd-oomd Maintenance & Parity Skill
