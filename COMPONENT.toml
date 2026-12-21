@@ -3,7 +3,7 @@ name = "SigmaOS-systemd-oomd"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "SigmaOS-systemd-oomd — Init System component for SigmaOS."
+description = "userspace OOM daemon pressure model"
 upstream = []
 
 [contract]

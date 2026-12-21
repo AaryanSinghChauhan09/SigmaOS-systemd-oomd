@@ -7,11 +7,11 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 ## Current working status
 
 - **Component:** SigmaOS-systemd-oomd
-- **Description:** SigmaOS-systemd-oomd — Init System component for SigmaOS.
+- **Description:** userspace OOM daemon pressure model
 - **Implementation:** Rust — 3 source file(s), ~553 LOC + 1 shell script(s), ~77 LOC
 - **Language:** rust · **Maturity:** Implemented
 - **Tests:** `tests/` present · **CI workflows:** 3
-- **Last commit:** docs: add declared dependency links to README (2026-12-21)
+- **Last commit:** docs: qualify iso/debian-live path as SigmaOS-ISO repo (2026-12-21)
 - **Working tree:** 1 uncommitted change(s)
 
 ## Connection status
