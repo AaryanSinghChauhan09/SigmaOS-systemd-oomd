@@ -7,7 +7,7 @@ description = "userspace OOM daemon pressure model"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-systemd-oomd"]
 depends_on = []
 
 [maturity]
