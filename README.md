@@ -1,6 +1,6 @@
 # SigmaOS-systemd-oomd
 
-- **Description:** SigmaOS-systemd-oomd — Init System component for SigmaOS.
+- **Description:** userspace OOM daemon pressure model
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~536 non-empty LOC
 - **Tests:** `tests/` present
