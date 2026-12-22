@@ -4,7 +4,7 @@ systemd oomd
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-systemd-oomd`
 - **Maturity:** Implemented
 - **Language:** rust
 
