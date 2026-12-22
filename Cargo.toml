@@ -3,7 +3,7 @@ name = "SigmaOS-systemd-oomd"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS systemd-oomd component - init_system"
+description = "userspace OOM daemon pressure model"
 
 [lib]
 name = "systemd_oomd"
