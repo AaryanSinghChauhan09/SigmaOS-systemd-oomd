@@ -89,7 +89,7 @@ Section: utils
 Priority: optional
 Depends: libc6
 Description: userspace OOM daemon pressure model
- userspace OOM daemon pressure model
+ SigmaOS component: userspace OOM daemon pressure model
 CTL
 
 PKG_DESC="$(sed -n 's/^Description: //p' "${STAGE}/DEBIAN/control" | head -1)"
